@@ -1,0 +1,5 @@
+/labview/
+# ban goc trung voi plc/_cu/PLC1_goc.xdp
+/PLC1.xdp
+__pycache__/
+*.pyc
