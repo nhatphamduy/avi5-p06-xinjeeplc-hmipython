@@ -23,6 +23,9 @@ PLC chạy được không cần HMI. HMI dùng để jog, teaching, reset/start
 ## Chương trình PLC bản gọn
 
 - `D100` chu trình chính: `1x` khởi tạo, `2x` nhận hàng, `3x` chụp ảnh, `4x` trả hàng, `0` = Manual/dừng.
+- Nhận hàng (`D100` = 20-29): 3 xi lanh đều out (`Y11`, `Y13`, `Y15`) → hàng tới `X26`, băng quay thêm 1s rồi dừng → định vị: kẹp ngắn in, kẹp dài in 3s rồi nhả → nhả kẹp ngắn, băng quay 1s → định vị lần 2 (`M7`), giữ kẹp ngắn → chụp ảnh.
+- Vị trí nhận hàng `HD20` mặc định 10 xung (teach đổi được). `X3` tạm bỏ qua: không còn phát hiện trục transfer trượt xung.
+- Tốc độ/tăng tốc: transfer `HD26`/`HD28`, camera `HD34`/`HD36` (mặc định 10000 Hz, 300 ms); chỉnh ở tab Chỉnh tay.
 - `D200` băng tải line 2. `M201` = line 2 đang chờ nhận hàng.
 - Vision: `M0` trigger, `D110` = 1/2 trả line 1/2; 3 = chụp lại ở điểm 2; vẫn khác 1/2 → `M11` + `M20`.
 - Teaching `M60..M64` → `HD20..HD32`; chạy tới điểm `M70..M74`.

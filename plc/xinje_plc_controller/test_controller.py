@@ -226,12 +226,14 @@ class TestXinjeController(unittest.TestCase):
                 ctrl.write_teach_value("c1", 10000)
                 ctrl.write_teach_value("c2", 15000)
                 ctrl.write_transfer_auto_params(80000, 250)
+                ctrl.write_camera_auto_params(8000, 200)
                 st_t = ctrl.read_status()
                 self.assertEqual(st_t.teach_t1, 1200)
                 self.assertEqual(st_t.teach_t2, 100000)
                 self.assertEqual(st_t.teach_t3, 2350000)
                 self.assertEqual(st_t.transfer_auto_speed, 80000)
                 self.assertEqual(st_t.transfer_auto_acc, 250)
+                self.assertEqual((st_t.camera_auto_speed, st_t.camera_auto_acc), (8000, 200))
                 self.assertEqual(st_t.teach_c1, 10000)
                 self.assertEqual(st_t.teach_c2, 15000)
 
@@ -321,6 +323,48 @@ class TestLadderSim(unittest.TestCase):
                 self.assertEqual(st.transfer_pos, getattr(st, target))
                 st = self.wait(lambda s: s.step_main // 10 == 2, 30)
                 self.assertFalse(st.emg_m20)
+
+    def test_receive_position_default_and_no_x3(self) -> None:
+        self.sim.machine.stuck_x3 = True
+        self.start_auto()
+        st = self.wait(lambda s: s.step_main == 23, 30)
+        self.assertEqual((st.teach_t1, st.transfer_pos), (10, 10))
+        self.assertFalse(st.inputs["X3"])
+
+    def test_interlock_signals_reach_hmi(self) -> None:
+        for value in (1, 0):
+            self.sim.plc.mem["X30"] = value
+            self.assertEqual(self.status().inputs["X30"], bool(value))
+
+    def test_camera_speed_setting(self) -> None:
+        st = self.status()
+        self.assertEqual((st.camera_auto_speed, st.camera_auto_acc), (10000, 300))
+        self.home()
+        self.ctrl.write_camera_auto_params(5000, 200)
+        self.ctrl.goto_point("c1")
+        self.sim.tick(0.5)
+        self.assertEqual((self.sim.plc.mem["HD12"], self.sim.plc.mem["HD14"]), (5000, 200))
+        self.assertAlmostEqual(self.status(0.0).camera_pos, 2500, delta=300)
+
+    def test_position_twice_before_camera(self) -> None:
+        self.start_auto()
+        seen: list[tuple] = []
+        for _ in range(6000):
+            self.sim.tick(0.01)
+            m = self.sim.plc.mem
+            step = m.get("D100", 0)
+            state = (m.get("Y12", 0), m.get("Y14", 0), m.get("Y24", 0))  # kẹp ngắn vào, kẹp dài vào, băng
+            if 23 <= step < 35 and (not seen or seen[-1][1] != state):
+                seen.append((self.sim.plc.scan_count, state))
+            if step == 35:
+                break
+        states = [s for _, s in seen]
+        one_pass = [(1, 0, 0), (1, 1, 0), (1, 0, 0)]  # ngắn vào, dài vào, dài nhả
+        self.assertEqual(states, [(0, 0, 1), *one_pass, (0, 0, 0), (0, 0, 1), (0, 0, 0), *one_pass])
+        seconds = [(b[0] - a[0]) * 0.01 for a, b in zip(seen, seen[1:])]
+        for index in (2, 8):  # kẹp dài giữ 3s
+            self.assertAlmostEqual(seconds[index], 3.0, delta=0.1)
+        self.assertAlmostEqual(seconds[5], 1.0, delta=0.1)  # băng quay thêm 1s
 
     def test_retake_at_point_2(self) -> None:
         self.sim.set_vision([3, 1], repeat=False)
@@ -492,7 +536,7 @@ class TestSafety(unittest.TestCase):
         self.assertFalse(st.homed)
 
     def test_safety_sensor(self) -> None:
-        for step in (23, 32, 40, 44):
+        for step in (23, 26, 29, 32, 40, 44):
             with self.subTest(step=step):
                 self.setUp()
                 self.sim.set_vision([2])

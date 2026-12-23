@@ -13,6 +13,7 @@ import argparse
 import sys
 import threading
 import time
+import traceback
 
 from controller import Avi5Controller
 from plc_sim import LadderSimClient
@@ -197,4 +198,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        if sys.stderr is not None:
+            raise
+        # Chạy bằng pythonw (không có cửa sổ cmd): báo lỗi bằng hộp thoại
+        from tkinter import Tk, messagebox
+
+        Tk().withdraw()
+        messagebox.showerror("Không mở được HMI", traceback.format_exc())
+        sys.exit(1)

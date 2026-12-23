@@ -14,6 +14,8 @@ import time
 from dataclasses import dataclass, field
 
 from plc_map import (
+    HD_CAMERA_AUTO_ACC,
+    HD_CAMERA_AUTO_SPEED,
     M_HOMED,
     M_TAUGHT,
     M_BYPASS_SAFETY,
@@ -84,6 +86,8 @@ class MachineStatus:
     transfer_auto_acc: int = 0      # HD28: Tăng/giảm tốc Auto Transfer (ms)
     teach_c1: int = 0               # HD30: Camera vị trí 1
     teach_c2: int = 0               # HD32: Camera vị trí 2
+    camera_auto_speed: int = 0      # HD34: Tốc độ trục Camera (Hz)
+    camera_auto_acc: int = 0        # HD36: Tăng/giảm tốc trục Camera (ms)
 
     # Chu trình Auto
     step_main: int = 0              # D100
@@ -320,6 +324,15 @@ class Avi5Controller:
             self.client.write_hd_dint(HD_TRANSFER_AUTO_SPEED, int(speed_hz))
             self.client.write_hd_dint(HD_TRANSFER_AUTO_ACC, int(acc_ms))
 
+    def write_camera_auto_params(self, speed_hz: int, acc_ms: int) -> None:
+        """Ghi tốc độ (HD34, Hz) & thời gian tăng/giảm tốc (HD36, ms) trục Camera."""
+        self._require_manual()
+        if speed_hz <= 0 or acc_ms <= 0:
+            raise ValueError("Tốc độ và thời gian tăng/giảm tốc phải > 0.")
+        with self._op_lock:
+            self.client.write_hd_dint(HD_CAMERA_AUTO_SPEED, int(speed_hz))
+            self.client.write_hd_dint(HD_CAMERA_AUTO_ACC, int(acc_ms))
+
     # ------------------------------------------------------------------
     # Đọc toàn bộ trạng thái máy theo từng cụm (tối ưu số frame Modbus)
     # ------------------------------------------------------------------
@@ -336,10 +349,10 @@ class Avi5Controller:
             d_line2 = self.client.read_d(D_STEP_LINE2, 1)
             # 6) HSD0..HSD5 (3 cặp 32-bit: HSD0=Transfer, HSD4=Camera)
             hsd_vals = self.client.read_hsd_dint(HSD_TRANSFER_POS, 3)
-            # 7) HD20..HD33 (7 cặp 32-bit: T1, T2, T3, Speed, Acc, C1, C2)
-            hd_teach = self.client.read_hd_dints(HD_TEACH_T1, 7)
-            # 8) X0..X27 (24 bit liên tiếp theo bát phân: 0..23)
-            x_raw = self.client.read_x("X0", 24)
+            # 7) HD20..HD37 (9 cặp 32-bit: T1, T2, T3, Speed, Acc, C1, C2, Speed cam, Acc cam)
+            hd_teach = self.client.read_hd_dints(HD_TEACH_T1, 9)
+            # 8) X0..X30 (25 bit liên tiếp theo bát phân: 0..24)
+            x_raw = self.client.read_x("X0", 25)
             # 9) Y0..Y25 (22 bit liên tiếp theo bát phân: 0..21)
             y_raw = self.client.read_y("Y0", 22)
 
@@ -376,6 +389,8 @@ class Avi5Controller:
             teach_t3=hd_teach[2],
             transfer_auto_speed=hd_teach[3],
             transfer_auto_acc=hd_teach[4],
+            camera_auto_speed=hd_teach[7],
+            camera_auto_acc=hd_teach[8],
             teach_c1=hd_teach[5],
             teach_c2=hd_teach[6],
             step_main=d_state[0],

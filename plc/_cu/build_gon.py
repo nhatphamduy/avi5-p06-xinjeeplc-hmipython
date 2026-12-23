@@ -53,9 +53,10 @@ def title(text):
     PROGRAM.append(("#", text))
 
 
-title("Khi PLC vào RUN: Manual, chưa về gốc. Tốc độ mặc định (vị trí phải tự teach)")
+title("Khi PLC vào RUN: Manual, chưa về gốc. Tốc độ mặc định, vị trí nhận hàng 10 xung (vị trí khác phải teach)")
 rung(["P SM400"], ["RST Y20", "SET is_Manual", "RST is_Homing", "RST is_Reset"],
-     (["D= K0 HD26"], ["DMOV K100000 HD26"]), (["D= K0 HD28"], ["DMOV K300 HD28"]))
+     (["D= K0 HD20"], ["DMOV K10 HD20"]), (["D= K0 HD26"], ["DMOV K100000 HD26"]), (["D= K0 HD28"], ["DMOV K300 HD28"]),
+     (["D= K0 HD34"], ["DMOV K10000 HD34"]), (["D= K0 HD36"], ["DMOV K300 HD36"]))
 # M2 = đã teach đủ vị trí (HD20 = 0 là hợp lệ vì trùng gốc)
 rung(["SM0"], ["RST M2"])
 rung(["D<> K0 HD22", "D<> K0 HD24", "D<> K0 HD30", "D<> K0 HD32"], ["SET M2"])
@@ -64,7 +65,7 @@ title("Phát xung 2 trục: M3 = transfer tới HD0, M4 = camera tới HD10")
 rung(["P M3"], ["DMOV HD26 HD2", "DMOV HD28 HD4"],
      (["X20", "!M20", "is_Homing", "!X24", "!X25"], ["DRVA HD0 HD2 HD4 Y0 Y4"]))
 rung(["F SM1000"], ["RST M3"])
-rung(["P M4"], ["DMOV K10000 HD12", "DMOV K300 HD14"],
+rung(["P M4"], ["DMOV HD34 HD12", "DMOV HD36 HD14"],
      (["X20", "!M20", "is_Homing"], ["DRVA HD10 HD12 HD14 Y1 Y5"]))
 rung(["F SM1020"], ["RST M4"])
 rung(["M3", "D= HD0 HSD0", "!SM1000"], ["RST M3"])
@@ -119,21 +120,31 @@ rung(S(10), [*STOPPER_IN, *SHORT_OUT, *LONG_OUT, NEXT(11)])
 rung(S(11, *CLAMPED_OFF), [*MAIN_REV, NEXT(12)])
 rung(S(12), [], ([], ["TMR T0 K500 K10"]), ([OR("T0", "X24")], [*MAIN_STOP, NEXT(20)]))
 
-title("D100 = 2x: nhận hàng từ máy trước")
-rung(S(20), [*STOPPER_OUT, "DMOV HD20 HD0"], (["D<> HD0 HSD0"], ["SET M3"]), ([], [NEXT(21)]))
-rung(S(21, "X11", "D= HD0 HSD0", "!M3"), [NEXT(22)])
-rung(S(22, "X3"), [], (["!X24"], ["SET Y20"]), (["X24"], [*MAIN_FWD, NEXT(23)]))
-rung(S(23, "!X24", "X26"), ["RST Y20", "TMR T8 K200 K10"], (["P T8"], [*MAIN_STOP, NEXT(30)]))
+title("D100 = 2x: nhận hàng từ máy trước, định vị 2 lần (M7 = đang ở lần 2)")
+# 3 xi lanh đều OUT để đón hàng: chặn phi ra, 2 kẹp mở
+rung(S(20), [*STOPPER_OUT, *SHORT_OUT, *LONG_OUT, "RST M7", "DMOV HD20 HD0"],
+     (["D<> HD0 HSD0"], ["SET M3"]), ([], [NEXT(21)]))
+rung(S(21, "X11", "X13", "X15", "D= HD0 HSD0", "!M3"), [NEXT(22)])
+# Tạm bỏ qua X3 (cb vị trí nhận hàng, dùng để phát hiện trượt xung)
+rung(S(22), [], (["!X24"], ["SET Y20"]), (["X24"], [*MAIN_FWD, NEXT(23)]))
+rung(S(23, "!X24", "X26"), ["RST Y20", "TMR T8 K100 K10"], (["P T8"], [*MAIN_STOP, NEXT(24)]))
+# Định vị: kẹp ngắn vào -> kẹp dài vào 3s (không hết hành trình nên không chờ X14) -> nhả kẹp dài
+rung(S(24), [*SHORT_IN, NEXT(25)])
+rung(S(25, "X12"), [*LONG_IN, NEXT(26)])
+rung(S(26), ["TMR T5 K300 K10"], (["P T5"], [*LONG_OUT, NEXT(27)]))
+# Lần 1: nhả kẹp ngắn, băng tải quay thêm 1s rồi định vị lại. Lần 2: giữ kẹp ngắn, đi chụp ảnh
+rung(S(27, "X15"), [], (["!M7"], [*SHORT_OUT, NEXT(28)]), (["M7"], [NEXT(30)]))
+rung(S(28, "X13"), [*MAIN_FWD, NEXT(29)])
+rung(S(29), ["TMR T11 K100 K10"], (["P T11"], [*MAIN_STOP, "SET M7", NEXT(24)]))
 
 title("D100 = 3x: chụp ảnh 2 điểm (M10 = đang ở điểm 1)")
 rung(S(30), ["SET M10", NEXT(31)])
 rung(S(31), [], (["M10"], ["DMOV HD30 HD10"]), (["!M10"], ["DMOV HD32 HD10"]))
 rung(S(31), ["TMR T7 K10 K10"],
-     (["D= HD10 HSD4", "!M4", "T7"], [*SHORT_IN, NEXT(32)]),
+     (["D= HD10 HSD4", "!M4", "T7"], ["SET Y6", NEXT(32)]),
      (["D<> HD10 HSD4", "MEP"], ["SET M4"]))
-rung(S(32, "X12"), [*LONG_IN, NEXT(33)])
-rung(S(33), ["TMR T5 K500 K10"], (["P T5"], ["SET Y6", *LONG_OUT, NEXT(34)]))
-rung(S(34, "X15"), ["SET M0", "MOV K0 D110", NEXT(35)])
+# Đèn camera sáng ổn định 0.5s rồi mới trigger
+rung(S(32), ["TMR T12 K50 K10"], (["P T12"], ["SET M0", "MOV K0 D110", NEXT(35)]))
 rung(S(35, "<> K0 D110"), ["RST M0", "RST Y6"])
 rung(S(35, "<> K0 D110", "<> K1 D110", "<> K2 D110", OR("!M10", "<> K3 D110")), ["SET M11", "SET M20"])
 rung(S(35, "M10", "= K3 D110"), ["RST M10", NEXT(31)])
@@ -176,47 +187,125 @@ title("Trạng thái cho HMI (M31 = đã về gốc)")
 rung(["SM0"], ["RST M31"])
 rung(["is_Homing"], ["SET M31"])
 
-COMMENTS = """M0:trigger camera chup anh
-M1:ve home
-M2:da teach du vi tri
-M3:run axis transfer
-M4:run axis camera
-M10:dang chup o diem 1
-M11:loi vision
-M13:jog transfer +
-M14:jog camera +
-M15:jog transfer -
-M16:jog camera -
-M20:emg mem
-M21:start
-M22:reset
-M27:test line 2
-M31:da ve goc (cho HMI)
-M65:HMI dang jog
-M66:HMI heartbeat jog
-M201:line 2 dang cho nhan hang
-M300:dang bo qua cam bien an toan (buoc 45-47)
-D100:buoc chu trinh chinh (1x init 2x nhan 3x chup 4x tra)
-D110:ket qua vision
-D200:buoc bang tai line 2
-HD0:toa do truc transfer
-HD10:toa do truc camera
-HD20:transfer vi tri 1 nhan hang
-HD22:transfer vi tri 2 tra line 1
-HD24:transfer vi tri 3 tra line 2
-HD26:toc do auto transfer Hz
-HD28:tang giam toc transfer ms
-HD30:camera diem 1
-HD32:camera diem 2
-X3:vi tri line 1
-X20:emg
-X21:start
-X22:reset
-X24:cb dau bang tai
-X25:cb cuoi bang tai
-X26:cb giua bang tai
-X27:cam bien an toan
-Y20:lien dong may truoc"""
+# Trạng thái xi lanh theo code PLC gốc (D0..D5): IN = thu vào, OUT = đẩy ra. Ưu tiên code gốc hơn bảng IO Excel.
+COMMENTS = """X0:cb gốc trục transfer
+X1:giới hạn + trục transfer
+X2:giới hạn - trục transfer
+X3:cb vị trí nhận hàng (tạm không dùng)
+X4:cb transfer vị trí 2
+X5:cb gốc trục camera
+X6:giới hạn + trục camera
+X7:giới hạn - trục camera
+X10:cb xi lanh chặn IN (đã thu, cho hàng qua)
+X11:cb xi lanh chặn OUT (đã phi ra, đang chặn)
+X12:cb xi lanh kẹp ngắn IN (đang kẹp)
+X13:cb xi lanh kẹp ngắn OUT (đã nhả)
+X14:cb xi lanh kẹp dài IN (không dùng vì kẹp dài không hết hành trình)
+X15:cb xi lanh kẹp dài OUT (đã nhả)
+X16:cb đầu vào băng tải line 2
+X17:cb đầu ra băng tải line 2
+X20:nút dừng khẩn EMG (thường đóng, ON = bình thường)
+X21:nút Start
+X22:nút Reset (giữ 5s để về gốc)
+X24:cb đầu băng tải chính (vào)
+X25:cb cuối băng tải chính (ra)
+X26:cb giữa băng tải chính
+X27:cảm biến an toàn đầu ra (ON = thông, OFF = bị che)
+X30:máy sau line 1 yêu cầu hàng
+Y0:xung trục transfer
+Y1:xung trục camera
+Y4:chiều trục transfer
+Y5:chiều trục camera
+Y6:đèn camera
+Y10:xi lanh chặn IN (thu vào, cho hàng qua)
+Y11:xi lanh chặn OUT (phi ra chặn hàng)
+Y12:xi lanh kẹp ngắn IN (kẹp)
+Y13:xi lanh kẹp ngắn OUT (nhả)
+Y14:xi lanh kẹp dài IN (kẹp)
+Y15:xi lanh kẹp dài OUT (nhả)
+Y16:băng tải line 2 chạy
+Y17:băng tải line 2 đảo chiều
+Y20:liên động máy trước (gọi hàng)
+Y24:băng tải chính chạy
+Y25:băng tải chính đảo chiều (ON cùng Y24 = chạy nghịch)
+M0:trigger camera chụp ảnh
+M1:đang về gốc
+M2:đã teach đủ vị trí
+M3:lệnh chạy trục transfer
+M4:lệnh chạy trục camera
+M5:trục transfer đã về gốc xong
+M6:trục camera đã về gốc xong
+M7:đang định vị lần 2
+M10:đang chụp ở điểm 1
+M11:lỗi vision
+M13:jog trục transfer +
+M14:jog trục camera +
+M15:jog trục transfer -
+M16:jog trục camera -
+M20:lỗi dừng máy (EMG, cảm biến an toàn, lỗi)
+M21:Start từ HMI
+M22:Reset từ HMI (giữ 5s để về gốc)
+M27:test giả lập line 2 yêu cầu hàng
+M31:đã về gốc (cho HMI)
+M60:teach transfer vị trí 1 (nhận hàng)
+M61:teach transfer vị trí 2 (trả line 1)
+M62:teach transfer vị trí 3 (trả line 2)
+M63:teach camera điểm 1
+M64:teach camera điểm 2
+M65:HMI đang giữ nút jog hoặc Reset
+M66:nhịp heartbeat của HMI
+M70:chạy tới transfer vị trí 1
+M71:chạy tới transfer vị trí 2
+M72:chạy tới transfer vị trí 3
+M73:chạy tới camera điểm 1
+M74:chạy tới camera điểm 2
+M201:băng tải line 2 đang chờ nhận hàng
+M300:đang bỏ qua cảm biến an toàn (chỉ bước 45-47)
+D100:bước chu trình chính (1x khởi tạo, 2x nhận và định vị, 3x chụp, 4x trả)
+D110:kết quả vision (1 = line 1, 2 = line 2, 3 = chụp lại)
+D200:bước băng tải line 2
+D210:cuối vùng thanh ghi line 2 (xóa khi dừng)
+HD0:tọa độ đích trục transfer
+HD2:tốc độ phát xung trục transfer
+HD4:thời gian tăng giảm tốc trục transfer
+HD10:tọa độ đích trục camera
+HD12:tốc độ phát xung trục camera
+HD14:thời gian tăng giảm tốc trục camera
+HD20:transfer vị trí nhận hàng (mặc định 10 xung)
+HD22:transfer vị trí 2 trả line 1
+HD24:transfer vị trí 3 trả line 2
+HD26:tốc độ auto trục transfer (Hz)
+HD28:tăng giảm tốc trục transfer (ms)
+HD30:camera điểm 1
+HD32:camera điểm 2
+HD34:tốc độ cài đặt trục camera (Hz)
+HD36:tăng giảm tốc cài đặt trục camera (ms)
+HSD0:vị trí hiện tại trục transfer
+HSD4:vị trí hiện tại trục camera
+SM0:luôn ON khi PLC chạy
+SM400:ON 1 vòng quét đầu khi PLC RUN
+SM1000:trục Y0 đang phát xung
+SM1020:trục Y1 đang phát xung
+T0:thời gian đẩy hàng cũ khi khởi tạo (5s)
+T2:trễ dừng băng tải sau khi hàng ra (2s)
+T4:giữ Reset 5s để về gốc
+T5:thời gian kẹp dài khi định vị (3s)
+T6:trễ ổn định trục transfer
+T7:trễ ổn định trục camera
+T8:băng quay thêm sau X26 (1s)
+T9:thời gian chờ băng tải line 2 (30s)
+T10:giới hạn bỏ qua cảm biến an toàn (15s)
+T11:băng quay thêm trước định vị lần 2 (1s)
+T12:đèn camera sáng ổn định (0.5s)
+T20:watchdog HMI (1s)"""
+
+# Chú thích biến toàn cục
+VAR_COMMENTS = {
+    "is_Manual": "ON = chế độ Manual, OFF = đang Auto",
+    "is_Homing": "ON = đã về gốc",
+    "is_Reset": "ON = đã nhấn Reset (điều kiện Start)",
+    "line2_yc_sp": "không còn dùng trong chương trình",
+}
 
 
 # --------------------------------------------------------------------------- sinh ladder
@@ -341,6 +430,13 @@ def build(src=HERE.parent / "PLC1.xdp", dst=HERE.parent / "PLC1.xdp"):
             data = zin.read(info)
             if name.endswith(("ladnodes_instlist.xmd", "ladmodules.xmd")):
                 data = patch(data.decode("utf-8")).encode("utf-8")
+            elif name.endswith("globalvartablelist.xmd"):
+                xml = data.decode("utf-8")
+                for var, note in VAR_COMMENTS.items():
+                    xml, n = re.subn(rf"(<VarName>{var}</VarName>(?:(?!</BaseInfo>).)*?)(?:<VarComment />|<VarComment>[^<]*</VarComment>)",
+                                     lambda m: f"{m[1]}<VarComment>{note}</VarComment>", xml, flags=re.S)
+                    assert n == 1, var
+                data = xml.encode("utf-8")
             elif name.endswith("regcomment.xmd"):
                 text = "\r\n".join(COMMENTS.splitlines()) + "\r\n"
                 data = re.sub(r"(<CompressRegComments>).*?(</CompressRegComments>)", lambda m: m[1] + text + m[2],

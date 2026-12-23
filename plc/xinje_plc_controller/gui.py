@@ -55,7 +55,7 @@ IN_NAMES = {
     "X5": "Cam home", "X6": "Cam giới hạn +", "X7": "Cam giới hạn −", "X10": "Chặn vào", "X11": "Chặn ra",
     "X12": "Kẹp ngắn vào", "X13": "Kẹp ngắn ra", "X14": "Kẹp dài vào", "X15": "Kẹp dài ra",
     "X16": "Line 2 đầu vào", "X17": "Line 2 đầu ra", "X20": "Nút dừng khẩn", "X21": "Nút start", "X22": "Nút reset",
-    "X24": "Đầu vào", "X25": "Đầu ra", "X26": "Giữa băng", "X27": "An toàn",
+    "X24": "Đầu vào", "X25": "Đầu ra", "X26": "Giữa băng", "X27": "An toàn", "X30": "Máy sau L1",
 }
 OUT_NAMES = {
     "Y0": "BC xung", "Y1": "Cam xung", "Y4": "BC chiều", "Y5": "Cam chiều", "Y6": "Đèn camera",
@@ -106,6 +106,8 @@ class Avi5GUI:
         self._teach_entries = {key: tk.StringVar(value="0") for key, _ in TEACH_ROWS}
         self.var_auto_speed_in = tk.StringVar(value="0")
         self.var_auto_acc_in = tk.StringVar(value="0")
+        self.var_cam_speed_in = tk.StringVar(value="0")
+        self.var_cam_acc_in = tk.StringVar(value="0")
 
         self._build_style()
         self._build_ui()
@@ -115,8 +117,8 @@ class Avi5GUI:
         self.root.bind("<FocusOut>", self._on_focus_out)
         self.root.after(80, self._drain_ui_queue)
 
-        if auto_sim:
-            self.root.after(200, self._connect)
+        # Tự kết nối khi mở (TCP tới PLC, hoặc mô phỏng). Lỗi thì không bật hộp thoại.
+        self.root.after(200, lambda: self._connect(quiet=True))
 
     # ------------------------------------------------------------------
     # Dựng giao diện
@@ -290,6 +292,16 @@ class Avi5GUI:
             card.grid(row=0, column=col, sticky="nsew", padx=4)
             tk.Label(card.body, textvariable=var, bg=CARD, fg=INK, font=("Segoe UI", 20, "bold")).pack(pady=6)
 
+        link = self._card(parent, "Liên động")
+        link.pack(fill="x", padx=8, pady=4)
+        self._link_lamps: dict[str, tk.Label] = {}
+        for col, (key, text) in enumerate((("prev", "Gọi máy trước"), ("line1", "Máy sau L1 cần hàng"),
+                                           ("line2", "Line 2 chờ hàng"))):
+            link.body.columnconfigure(col, weight=1, uniform="l")
+            lamp = tk.Label(link.body, text=text, bg=OFF, fg=INK, font=("Segoe UI", 11, "bold"), pady=10)
+            lamp.grid(row=0, column=col, sticky="ew", padx=4)
+            self._link_lamps[key] = lamp
+
     # --- Tab Chỉnh tay -------------------------------------------------
     def _build_manual_tab(self, parent: tk.Frame) -> None:
         self._lock_note(parent)
@@ -326,12 +338,17 @@ class Avi5GUI:
             self._lockable_button(teach.body, "Chạy tới", BLUE, lambda k=key, n=name: self._cmd_goto_point(k, n)).grid(
                 row=row, column=4, padx=3, pady=2, sticky="ew")
 
-        speed = self._card(parent, "Tốc độ băng chuyển")
+        speed = self._card(parent, "Tốc độ trục")
         speed.pack(fill="x", padx=8, pady=4)
-        for text, var in (("Tốc độ (Hz)", self.var_auto_speed_in), ("Tăng tốc (ms)", self.var_auto_acc_in)):
-            tk.Label(speed.body, text=text, bg=CARD, fg=INK).pack(side="left", padx=(0, 6))
-            self._lockable(ttk.Entry(speed.body, textvariable=var, width=10, justify="right")).pack(side="left", padx=(0, 20))
-        self._lockable_button(speed.body, "Ghi", GREEN, self._cmd_write_auto_params).pack(side="left")
+        axes = (("Transfer", self.var_auto_speed_in, self.var_auto_acc_in, self._cmd_write_auto_params),
+                ("Camera", self.var_cam_speed_in, self.var_cam_acc_in, self._cmd_write_camera_params))
+        for row, (name, var_speed, var_acc, command) in enumerate(axes):
+            tk.Label(speed.body, text=name, bg=CARD, fg=INK, width=9, anchor="w").grid(row=row, column=0, pady=2)
+            for col, (text, var) in enumerate((("Tốc độ (Hz)", var_speed), ("Tăng tốc (ms)", var_acc))):
+                tk.Label(speed.body, text=text, bg=CARD, fg=INK).grid(row=row, column=1 + col * 2, padx=(0, 6))
+                entry = ttk.Entry(speed.body, textvariable=var, width=10, justify="right")
+                self._lockable(entry).grid(row=row, column=2 + col * 2, padx=(0, 20))
+            self._lockable_button(speed.body, "Ghi", GREEN, command).grid(row=row, column=5)
 
     def _bind_jog_button(self, btn: tk.Button, jog_key: str) -> None:
         btn.bind("<ButtonPress-1>", lambda _e, k=jog_key: self._start_jog(k))
@@ -378,7 +395,7 @@ class Avi5GUI:
     # ------------------------------------------------------------------
     # Kết nối & Polling
     # ------------------------------------------------------------------
-    def _connect(self) -> None:
+    def _connect(self, quiet: bool = False) -> None:
         if self.controller and self.controller.is_connected:
             return
         try:
@@ -407,7 +424,8 @@ class Avi5GUI:
             ctrl.connect()
         except Exception as exc:
             self._log(f"LỖI kết nối: {exc}")
-            messagebox.showerror("Lỗi kết nối PLC", str(exc))
+            if not quiet:
+                messagebox.showerror("Lỗi kết nối PLC", str(exc))
             return
 
         self.controller = ctrl
@@ -557,12 +575,18 @@ class Avi5GUI:
         values = {
             "t1": st.teach_t1, "t2": st.teach_t2, "t3": st.teach_t3, "c1": st.teach_c1, "c2": st.teach_c2,
             "speed": st.transfer_auto_speed, "acc": st.transfer_auto_acc,
+            "cam_speed": st.camera_auto_speed, "cam_acc": st.camera_auto_acc,
         }
-        entries = dict(self._teach_entries, speed=self.var_auto_speed_in, acc=self.var_auto_acc_in)
+        entries = dict(self._teach_entries, speed=self.var_auto_speed_in, acc=self.var_auto_acc_in,
+                       cam_speed=self.var_cam_speed_in, cam_acc=self.var_cam_acc_in)
         for key, val in values.items():
             if self._shown.get(key) != val:
                 self._shown[key] = val
                 entries[key].set(str(val))
+
+        links = {"prev": st.outputs.get("Y20"), "line1": st.inputs.get("X30"), "line2": st.line2_ready}
+        for key, lamp in self._link_lamps.items():
+            lamp.configure(bg="#4ade80" if links[key] else OFF)
 
         for code, val in {**st.inputs, **st.outputs}.items():
             on_color = "#fbbf24" if code.startswith("Y") else "#4ade80"
@@ -690,21 +714,25 @@ class Avi5GUI:
         self._run_async(lambda: ctrl.write_teach_value(key, val), f"Ghi {label}: {val:,}")
 
     def _cmd_write_auto_params(self) -> None:
+        self._write_speed("transfer", self.var_auto_speed_in, self.var_auto_acc_in)
+
+    def _cmd_write_camera_params(self) -> None:
+        self._write_speed("camera", self.var_cam_speed_in, self.var_cam_acc_in)
+
+    def _write_speed(self, axis: str, var_speed: tk.StringVar, var_acc: tk.StringVar) -> None:
         ctrl = self._require_connected()
         if ctrl is None:
             return
         try:
-            speed = int(self.var_auto_speed_in.get().replace(",", "").strip())
-            acc = int(self.var_auto_acc_in.get().replace(",", "").strip())
+            speed = int(var_speed.get().replace(",", "").strip())
+            acc = int(var_acc.get().replace(",", "").strip())
             if speed <= 0 or acc <= 0:
                 raise ValueError
         except ValueError:
             messagebox.showerror("Sai số", "Nhập số nguyên lớn hơn 0")
             return
-        self._run_async(
-            lambda: ctrl.write_transfer_auto_params(speed, acc),
-            f"Ghi tốc độ: {speed:,} Hz, {acc:,} ms",
-        )
+        write = ctrl.write_transfer_auto_params if axis == "transfer" else ctrl.write_camera_auto_params
+        self._run_async(lambda: write(speed, acc), f"Ghi tốc độ {axis}: {speed:,} Hz, {acc:,} ms")
 
     def _on_focus_out(self, event: tk.Event) -> None:
         if event.widget is self.root and self._active_jog == "reset":

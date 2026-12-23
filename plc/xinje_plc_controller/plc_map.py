@@ -104,6 +104,8 @@ HD_TEACH_T3 = 24           # HD24-HD25: Transfer vị trí 3 (trả hàng line 2
 HD_TRANSFER_AUTO_SPEED = 26  # HD26-HD27: Tốc độ Auto trục Transfer (Hz, mặc định 100000)
 HD_TRANSFER_AUTO_ACC = 28    # HD28-HD29: Thời gian tăng/giảm tốc Auto Transfer (ms, mặc định 300)
 HD_TEACH_C1 = 30           # HD30-HD31: Camera vị trí chụp 1 (lần 1)
+HD_CAMERA_AUTO_SPEED = 34  # HD34-HD35: Tốc độ trục Camera (Hz, mặc định 10000)
+HD_CAMERA_AUTO_ACC = 36    # HD36-HD37: Tăng/giảm tốc trục Camera (ms, mặc định 300)
 HD_TEACH_C2 = 32           # HD32-HD33: Camera vị trí chụp 2 (lần 2 khi D110=3)
 
 TEACH_POINTS: dict[str, tuple[str, int, int, int]] = {
@@ -154,6 +156,7 @@ INPUT_MAP: dict[str, IOPoint] = {
     "X25": IOPoint("X25", "CB đầu ra băng tải chính"),
     "X26": IOPoint("X26", "CB giữa băng tải (PLC)", "Excel: Máy sau L1 yêu cầu hàng"),
     "X27": IOPoint("X27", "CB an toàn (PLC)", "Excel: Máy sau L2 yêu cầu hàng"),
+    "X30": IOPoint("X30", "Máy sau line 1 yêu cầu hàng"),
 }
 
 OUTPUT_MAP: dict[str, IOPoint] = {

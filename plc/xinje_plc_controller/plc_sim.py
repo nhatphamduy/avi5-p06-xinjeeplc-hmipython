@@ -221,6 +221,7 @@ class Machine:
         self.last_m0 = 0
         self.intruder = False  # True = người/vật lạ che cảm biến an toàn
         self.passed_end = False
+        self.stuck_x3 = False  # True = cảm biến X3 không báo
         plc.mem.update({"X10": 1, "X13": 1, "X15": 1, "X27": 1, "X30": 1})
         # Máy giả đã được teach đủ vị trí
         plc.mem.update({"HD22": 100000, "HD24": 2350000, "HD30": 10000, "HD32": 15000})
@@ -278,7 +279,7 @@ class Machine:
         m["X17"] = int(q is not None and q >= 80)
         m["X0"] = int(abs(get("HSD0")) < 50)
         m["X5"] = int(abs(get("HSD4")) < 50)
-        m["X3"] = int(abs(get("HSD0") - get("HD20")) < 50)
+        m["X3"] = int(not self.stuck_x3 and abs(get("HSD0") - get("HD20")) < 50)
 
 
 class LadderSimClient(BaseXinjeClient):
