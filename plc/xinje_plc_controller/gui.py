@@ -263,11 +263,11 @@ class Avi5GUI:
                                   font=("Segoe UI", 24, "bold"), pady=16)
         self.lbl_state.pack(fill="x", padx=8, pady=(8, 6))
         tk.Label(parent, textvariable=self.var_steps, bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack()
-        # Hướng dẫn về gốc: chỉ hiện khi máy chưa về gốc
+        # Hướng dẫn về gốc: chỉ hiện khi máy chưa về gốc, đặt dưới cùng
         self.lbl_hint = tk.Label(parent, bg="#fef3c7", fg="#92400e", font=("Segoe UI", 11, "bold"),
                                  justify="left", anchor="w", padx=14, pady=8)
 
-        btns = self.frm_buttons = tk.Frame(parent, bg=BG)
+        btns = tk.Frame(parent, bg=BG)
         btns.pack(fill="x", padx=4, pady=8)
         for col, (text, color, cmd) in enumerate((("▶  START", GREEN, self._cmd_start),
                                                    (RESET_TEXT, ORANGE, None),
@@ -549,7 +549,7 @@ class Avi5GUI:
         hint = self._home_hint(st)
         if hint:
             self.lbl_hint.configure(text=hint)
-            self.lbl_hint.pack(fill="x", padx=8, before=self.frm_buttons)
+            self.lbl_hint.pack(fill="x", padx=8, pady=(8, 0))  # cuối tab, để các nút không bị đẩy
         else:
             self.lbl_hint.pack_forget()
 
