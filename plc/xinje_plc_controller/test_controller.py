@@ -14,9 +14,14 @@ from __future__ import annotations
 import socket
 import struct
 import threading
+import csv
+import tempfile
 import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
 
 from controller import Avi5Controller
+from event_log import MachineLogger
 from plc_sim import LadderSimClient
 from plc_map import (
     MODBUS_BASE_D,
@@ -336,6 +341,26 @@ class TestLadderSim(unittest.TestCase):
             self.sim.plc.mem["X30"] = value
             self.assertEqual(self.status().inputs["X30"], bool(value))
 
+    def test_cycle_times_setting(self) -> None:
+        def read():
+            st = self.status()
+            return st.time_after_x26, st.time_second_pass, st.time_long_clamp
+
+        self.assertEqual(read(), (10, 10, 50))
+        self.ctrl.write_cycle_times(2.0, 0.5, 7.0)
+        self.assertEqual(read(), (20, 5, 70))
+        with self.assertRaises(ValueError):
+            self.ctrl.write_cycle_times(0, 1, 5)
+        self.start_auto()
+        for step, seconds in ((23, 2.0), (26, 7.0), (29, 0.5)):
+            self.wait(lambda s: s.step_main == step, 40)
+            start = self.sim.plc.scan_count
+            while self.sim.plc.mem["D100"] == step:
+                if step == 23 and not self.sim.plc.mem.get("X26"):
+                    start = self.sim.plc.scan_count  # chỉ đếm từ lúc X26 ON
+                self.sim.tick(0.01)
+            self.assertAlmostEqual((self.sim.plc.scan_count - start) * 0.01, seconds, delta=0.1)
+
     def test_camera_speed_setting(self) -> None:
         st = self.status()
         self.assertEqual((st.camera_auto_speed, st.camera_auto_acc), (10000, 300))
@@ -362,8 +387,8 @@ class TestLadderSim(unittest.TestCase):
         one_pass = [(1, 0, 0), (1, 1, 0), (1, 0, 0)]  # ngắn vào, dài vào, dài nhả
         self.assertEqual(states, [(0, 0, 1), *one_pass, (0, 0, 0), (0, 0, 1), (0, 0, 0), *one_pass])
         seconds = [(b[0] - a[0]) * 0.01 for a, b in zip(seen, seen[1:])]
-        for index in (2, 8):  # kẹp dài giữ 3s
-            self.assertAlmostEqual(seconds[index], 3.0, delta=0.1)
+        for index in (2, 8):  # kẹp dài giữ 5s
+            self.assertAlmostEqual(seconds[index], 5.0, delta=0.1)
         self.assertAlmostEqual(seconds[5], 1.0, delta=0.1)  # băng quay thêm 1s
 
     def test_retake_at_point_2(self) -> None:
@@ -429,6 +454,60 @@ class TestLadderSim(unittest.TestCase):
                 self.assertFalse(st.outputs["Y24"])
                 self.ctrl.press_reset()
                 self.assertFalse(self.status().vision_err_m11)
+
+
+class TestEventLog(unittest.TestCase):
+    """Log sản phẩm / lỗi ghi từ trạng thái đọc được trên PLC mô phỏng."""
+
+    setUp = TestLadderSim.setUp
+    status = TestLadderSim.status
+    home = TestLadderSim.home
+    start_auto = TestLadderSim.start_auto
+
+    def run_logged(self, logger, seconds: float, until=lambda st: False):
+        for _ in range(int(seconds / 0.1)):
+            st = self.status(0.1)
+            self.clock += timedelta(seconds=0.1)
+            logger.update(st, self.clock)
+            if until(st):
+                break
+        return st
+
+    def rows(self, folder, kind):
+        path = Path(folder) / f"{kind}_2026-01-01.csv"
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+
+    def test_product_and_error_rows(self) -> None:
+        self.clock = datetime(2026, 1, 1, 8, 0, 0)
+        with tempfile.TemporaryDirectory() as folder:
+            logger = MachineLogger(Path(folder))
+            self.sim.set_vision([1, 3, 2], repeat=False)
+            self.start_auto()
+            for _ in range(2):  # 2 sản phẩm
+                self.run_logged(logger, 90, lambda s: s.step_main == 46)
+                self.run_logged(logger, 30, lambda s: s.step_main // 10 == 2)
+            first, second = self.rows(folder, "san_pham")
+            self.assertEqual((first["Line"], first["Chụp lại"], first["Kết quả"]), ("1", "", "OK"))
+            self.assertEqual((second["Line"], second["Chụp lại"], second["Kết quả"]), ("2", "Có", "OK"))
+            self.assertTrue(first["Giờ vào"] and first["Giờ ra"] and float(first["Thời gian (s)"]) > 5)
+
+            self.run_logged(logger, 90, lambda s: s.step_main == 26)
+            self.sim.plc.mem["X20"] = 0
+            self.run_logged(logger, 0.5)
+            self.assertEqual(self.rows(folder, "san_pham")[-1]["Kết quả"], "Dừng giữa chừng")
+            error = self.rows(folder, "loi")[-1]
+            self.assertEqual((error["Lỗi"], error["Bước D100"]), ("Nhấn nút dừng khẩn (X20)", "26"))
+
+    def test_stuck_cylinder_is_logged_once(self) -> None:
+        self.clock = datetime(2026, 1, 1, 8, 0, 0)
+        with tempfile.TemporaryDirectory() as folder:
+            logger = MachineLogger(Path(folder))
+            self.start_auto()
+            self.sim.machine.CYLINDERS = tuple(c for c in self.sim.machine.CYLINDERS if c[0] != "Y12")
+            self.run_logged(logger, 60)
+            errors = self.rows(folder, "loi")
+            self.assertEqual([(e["Lỗi"], e["Bước D100"]) for e in errors], [("Máy đứng chờ quá lâu", "25")])
 
 
 class TestSafety(unittest.TestCase):

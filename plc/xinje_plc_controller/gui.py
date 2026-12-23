@@ -10,6 +10,7 @@ from datetime import datetime
 from tkinter import messagebox, ttk
 from typing import Callable
 
+from event_log import MachineLogger
 from controller import Avi5Controller, MachineStatus
 from plc_sim import LadderSimClient
 from plc_map import (
@@ -75,6 +76,7 @@ class Avi5GUI:
         self.root.minsize(760, 720)
 
         self.controller: Avi5Controller | None = None
+        self.logger = MachineLogger()
         self._poll_stop = threading.Event()
         self._poll_thread: threading.Thread | None = None
         self._cmd_queue: queue.Queue[tuple[Callable[[], None], str] | None] = queue.Queue()
@@ -108,6 +110,7 @@ class Avi5GUI:
         self.var_auto_acc_in = tk.StringVar(value="0")
         self.var_cam_speed_in = tk.StringVar(value="0")
         self.var_cam_acc_in = tk.StringVar(value="0")
+        self.var_times = [tk.StringVar(value="0") for _ in range(3)]  # giây
 
         self._build_style()
         self._build_ui()
@@ -338,7 +341,7 @@ class Avi5GUI:
             self._lockable_button(teach.body, "Chạy tới", BLUE, lambda k=key, n=name: self._cmd_goto_point(k, n)).grid(
                 row=row, column=4, padx=3, pady=2, sticky="ew")
 
-        speed = self._card(parent, "Tốc độ trục")
+        speed = self._card(parent, "Tốc độ trục và thời gian")
         speed.pack(fill="x", padx=8, pady=4)
         axes = (("Transfer", self.var_auto_speed_in, self.var_auto_acc_in, self._cmd_write_auto_params),
                 ("Camera", self.var_cam_speed_in, self.var_cam_acc_in, self._cmd_write_camera_params))
@@ -349,6 +352,12 @@ class Avi5GUI:
                 entry = ttk.Entry(speed.body, textvariable=var, width=10, justify="right")
                 self._lockable(entry).grid(row=row, column=2 + col * 2, padx=(0, 20))
             self._lockable_button(speed.body, "Ghi", GREEN, command).grid(row=row, column=5)
+        times = tk.Frame(speed.body, bg=CARD)
+        times.grid(row=2, column=0, columnspan=6, sticky="w", pady=(4, 0))
+        for text, var in zip(("Băng sau X26 (s)", "Băng lần 2 (s)", "Kẹp dài (s)"), self.var_times):
+            tk.Label(times, text=text, bg=CARD, fg=INK).pack(side="left", padx=(0, 6))
+            self._lockable(ttk.Entry(times, textvariable=var, width=6, justify="right")).pack(side="left", padx=(0, 18))
+        self._lockable_button(times, "Ghi", GREEN, self._cmd_write_times).pack(side="left")
 
     def _bind_jog_button(self, btn: tk.Button, jog_key: str) -> None:
         btn.bind("<ButtonPress-1>", lambda _e, k=jog_key: self._start_jog(k))
@@ -429,6 +438,7 @@ class Avi5GUI:
             return
 
         self.controller = ctrl
+        self.logger = MachineLogger(prefix="mo_phong_" if mode == "SIM" else "")
         self._shown.clear()
         self.lbl_dot.configure(fg="#22c55e")
         self.btn_connect.configure(state="disabled")
@@ -456,6 +466,8 @@ class Avi5GUI:
                 self._ui_queue.put(("log", f"LỖI [{desc}]: {exc}"))
 
     def _disconnect(self) -> None:
+        if self.controller is not None:
+            self.logger.stop("HMI ngắt kết nối khi đang xử lý")
         self._poll_stop.set()
         self._active_jog = None
         self._last_status = None
@@ -509,10 +521,15 @@ class Avi5GUI:
                 kind, payload = self._ui_queue.get_nowait()
                 if kind == "status":
                     self._apply_status(payload)  # type: ignore[arg-type]
+                    if self.controller is not None:
+                        self.logger.update(payload)
+                        if self.logger.warning:
+                            self._log(self.logger.warning)
                 elif kind == "log":
                     self._log(str(payload))
                 elif kind == "lost":
                     self._log(f"Mất kết nối PLC: {payload}")
+                    self.logger.error("Mất kết nối PLC", detail=str(payload))
                     self._disconnect()
         except queue.Empty:
             pass
@@ -576,9 +593,11 @@ class Avi5GUI:
             "t1": st.teach_t1, "t2": st.teach_t2, "t3": st.teach_t3, "c1": st.teach_c1, "c2": st.teach_c2,
             "speed": st.transfer_auto_speed, "acc": st.transfer_auto_acc,
             "cam_speed": st.camera_auto_speed, "cam_acc": st.camera_auto_acc,
+            "time0": st.time_after_x26 / 10, "time1": st.time_second_pass / 10, "time2": st.time_long_clamp / 10,
         }
         entries = dict(self._teach_entries, speed=self.var_auto_speed_in, acc=self.var_auto_acc_in,
-                       cam_speed=self.var_cam_speed_in, cam_acc=self.var_cam_acc_in)
+                       cam_speed=self.var_cam_speed_in, cam_acc=self.var_cam_acc_in,
+                       **{f"time{i}": var for i, var in enumerate(self.var_times)})
         for key, val in values.items():
             if self._shown.get(key) != val:
                 self._shown[key] = val
@@ -733,6 +752,20 @@ class Avi5GUI:
             return
         write = ctrl.write_transfer_auto_params if axis == "transfer" else ctrl.write_camera_auto_params
         self._run_async(lambda: write(speed, acc), f"Ghi tốc độ {axis}: {speed:,} Hz, {acc:,} ms")
+
+    def _cmd_write_times(self) -> None:
+        ctrl = self._require_connected()
+        if ctrl is None:
+            return
+        try:
+            values = [float(v.get().replace(",", ".").strip()) for v in self.var_times]
+            if not all(0.1 <= v <= 60 for v in values):
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Sai số", "Nhập thời gian từ 0.1 đến 60 giây")
+            return
+        self._run_async(lambda: ctrl.write_cycle_times(*values),
+                        "Ghi thời gian: {:g}s, {:g}s, {:g}s".format(*values))
 
     def _on_focus_out(self, event: tk.Event) -> None:
         if event.widget is self.root and self._active_jog == "reset":

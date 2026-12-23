@@ -20,10 +20,20 @@ PLC chạy được không cần HMI. HMI dùng để jog, teaching, reset/start
 | `gui.py` / `main.py` | Giao diện Tkinter / dòng lệnh |
 | `controller.py`, `plc_map.py`, `xinje_modbus.py` | Lệnh điều khiển, bản đồ địa chỉ, Modbus TCP/RTU |
 
+## Log
+
+HMI ghi vào `plc/logs/` (mỗi ngày một file CSV, mở bằng Excel):
+
+- `san_pham_<ngày>.csv`: giờ vào, giờ ra, line, thời gian, có chụp lại không, kết quả.
+- `loi_<ngày>.csv`: dừng khẩn, lỗi camera, cảm biến an toàn, đứng chờ quá 20s, mất kết nối.
+
+Chỉ ghi khi HMI đang mở và kết nối; máy chạy lúc HMI tắt thì không có log. Chạy mô phỏng thì tên file có tiền tố `mo_phong_`.
+
 ## Chương trình PLC bản gọn
 
 - `D100` chu trình chính: `1x` khởi tạo, `2x` nhận hàng, `3x` chụp ảnh, `4x` trả hàng, `0` = Manual/dừng.
-- Nhận hàng (`D100` = 20-29): 3 xi lanh đều out (`Y11`, `Y13`, `Y15`) → hàng tới `X26`, băng quay thêm 1s rồi dừng → định vị: kẹp ngắn in, kẹp dài in 3s rồi nhả → nhả kẹp ngắn, băng quay 1s → định vị lần 2 (`M7`), giữ kẹp ngắn → chụp ảnh.
+- Nhận hàng (`D100` = 20-29): 3 xi lanh đều out (`Y11`, `Y13`, `Y15`) → hàng tới `X26`, băng quay thêm 1s rồi dừng → định vị: kẹp ngắn in, kẹp dài in 5s (cài được) rồi nhả → nhả kẹp ngắn, băng quay 1s → định vị lần 2 (`M7`), giữ kẹp ngắn → chụp ảnh.
+- Thời gian (đơn vị 0.1s, chỉnh ở tab Chỉnh tay): `HD38` băng quay thêm sau `X26` (1s), `HD40` băng quay thêm lần 2 (1s), `HD42` kẹp dài (5s).
 - Vị trí nhận hàng `HD20` mặc định 10 xung (teach đổi được). `X3` tạm bỏ qua: không còn phát hiện trục transfer trượt xung.
 - Tốc độ/tăng tốc: transfer `HD26`/`HD28`, camera `HD34`/`HD36` (mặc định 10000 Hz, 300 ms); chỉnh ở tab Chỉnh tay.
 - `D200` băng tải line 2. `M201` = line 2 đang chờ nhận hàng.

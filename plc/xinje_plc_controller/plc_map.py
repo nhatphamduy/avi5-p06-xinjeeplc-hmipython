@@ -106,6 +106,10 @@ HD_TRANSFER_AUTO_ACC = 28    # HD28-HD29: Thời gian tăng/giảm tốc Auto Tr
 HD_TEACH_C1 = 30           # HD30-HD31: Camera vị trí chụp 1 (lần 1)
 HD_CAMERA_AUTO_SPEED = 34  # HD34-HD35: Tốc độ trục Camera (Hz, mặc định 10000)
 HD_CAMERA_AUTO_ACC = 36    # HD36-HD37: Tăng/giảm tốc trục Camera (ms, mặc định 300)
+# Thời gian (16 bit, đơn vị 0.1s)
+HD_TIME_AFTER_X26 = 38     # băng quay thêm sau X26
+HD_TIME_SECOND_PASS = 40   # băng quay thêm trước định vị lần 2
+HD_TIME_LONG_CLAMP = 42    # thời gian kẹp dài
 HD_TEACH_C2 = 32           # HD32-HD33: Camera vị trí chụp 2 (lần 2 khi D110=3)
 
 TEACH_POINTS: dict[str, tuple[str, int, int, int]] = {

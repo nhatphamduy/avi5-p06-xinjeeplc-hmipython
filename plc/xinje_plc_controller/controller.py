@@ -27,6 +27,9 @@ from plc_map import (
     HD_TEACH_T1,
     HD_TEACH_T2,
     HD_TEACH_T3,
+    HD_TIME_AFTER_X26,
+    HD_TIME_LONG_CLAMP,
+    HD_TIME_SECOND_PASS,
     HD_TRANSFER_AUTO_ACC,
     HD_TRANSFER_AUTO_SPEED,
     HSD_CAMERA_POS,
@@ -49,7 +52,7 @@ from plc_map import (
     TEACH_POINTS,
     parse_octal_io,
 )
-from xinje_modbus import BaseXinjeClient
+from xinje_modbus import BaseXinjeClient, hd_addr
 
 
 @dataclass
@@ -88,6 +91,9 @@ class MachineStatus:
     teach_c2: int = 0               # HD32: Camera vị trí 2
     camera_auto_speed: int = 0      # HD34: Tốc độ trục Camera (Hz)
     camera_auto_acc: int = 0        # HD36: Tăng/giảm tốc trục Camera (ms)
+    time_after_x26: int = 0         # HD38 (0.1s)
+    time_second_pass: int = 0       # HD40 (0.1s)
+    time_long_clamp: int = 0        # HD42 (0.1s)
 
     # Chu trình Auto
     step_main: int = 0              # D100
@@ -333,6 +339,16 @@ class Avi5Controller:
             self.client.write_hd_dint(HD_CAMERA_AUTO_SPEED, int(speed_hz))
             self.client.write_hd_dint(HD_CAMERA_AUTO_ACC, int(acc_ms))
 
+    def write_cycle_times(self, after_x26: float, second_pass: float, long_clamp: float) -> None:
+        """Ghi 3 thời gian định vị (giây, 0.1..60) vào HD38/HD40/HD42."""
+        self._require_manual()
+        values = [round(v * 10) for v in (after_x26, second_pass, long_clamp)]
+        if not all(1 <= v <= 600 for v in values):
+            raise ValueError("Thời gian phải từ 0.1 đến 60 giây.")
+        with self._op_lock:
+            for reg, value in zip((HD_TIME_AFTER_X26, HD_TIME_SECOND_PASS, HD_TIME_LONG_CLAMP), values):
+                self.client.write_register(hd_addr(reg), value)
+
     # ------------------------------------------------------------------
     # Đọc toàn bộ trạng thái máy theo từng cụm (tối ưu số frame Modbus)
     # ------------------------------------------------------------------
@@ -351,6 +367,7 @@ class Avi5Controller:
             hsd_vals = self.client.read_hsd_dint(HSD_TRANSFER_POS, 3)
             # 7) HD20..HD37 (9 cặp 32-bit: T1, T2, T3, Speed, Acc, C1, C2, Speed cam, Acc cam)
             hd_teach = self.client.read_hd_dints(HD_TEACH_T1, 9)
+            times = self.client.read_holding_registers(hd_addr(HD_TIME_AFTER_X26), 5)  # HD38..HD42
             # 8) X0..X30 (25 bit liên tiếp theo bát phân: 0..24)
             x_raw = self.client.read_x("X0", 25)
             # 9) Y0..Y25 (22 bit liên tiếp theo bát phân: 0..21)
@@ -391,6 +408,9 @@ class Avi5Controller:
             transfer_auto_acc=hd_teach[4],
             camera_auto_speed=hd_teach[7],
             camera_auto_acc=hd_teach[8],
+            time_after_x26=times[0],
+            time_second_pass=times[2],
+            time_long_clamp=times[4],
             teach_c1=hd_teach[5],
             teach_c2=hd_teach[6],
             step_main=d_state[0],

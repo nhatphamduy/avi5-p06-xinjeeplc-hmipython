@@ -56,7 +56,8 @@ def title(text):
 title("Khi PLC vào RUN: Manual, chưa về gốc. Tốc độ mặc định, vị trí nhận hàng 10 xung (vị trí khác phải teach)")
 rung(["P SM400"], ["RST Y20", "SET is_Manual", "RST is_Homing", "RST is_Reset"],
      (["D= K0 HD20"], ["DMOV K10 HD20"]), (["D= K0 HD26"], ["DMOV K100000 HD26"]), (["D= K0 HD28"], ["DMOV K300 HD28"]),
-     (["D= K0 HD34"], ["DMOV K10000 HD34"]), (["D= K0 HD36"], ["DMOV K300 HD36"]))
+     (["D= K0 HD34"], ["DMOV K10000 HD34"]), (["D= K0 HD36"], ["DMOV K300 HD36"]),
+     (["= K0 HD38"], ["MOV K10 HD38"]), (["= K0 HD40"], ["MOV K10 HD40"]), (["= K0 HD42"], ["MOV K50 HD42"]))
 # M2 = đã teach đủ vị trí (HD20 = 0 là hợp lệ vì trùng gốc)
 rung(["SM0"], ["RST M2"])
 rung(["D<> K0 HD22", "D<> K0 HD24", "D<> K0 HD30", "D<> K0 HD32"], ["SET M2"])
@@ -127,15 +128,15 @@ rung(S(20), [*STOPPER_OUT, *SHORT_OUT, *LONG_OUT, "RST M7", "DMOV HD20 HD0"],
 rung(S(21, "X11", "X13", "X15", "D= HD0 HSD0", "!M3"), [NEXT(22)])
 # Tạm bỏ qua X3 (cb vị trí nhận hàng, dùng để phát hiện trượt xung)
 rung(S(22), [], (["!X24"], ["SET Y20"]), (["X24"], [*MAIN_FWD, NEXT(23)]))
-rung(S(23, "!X24", "X26"), ["RST Y20", "TMR T8 K100 K10"], (["P T8"], [*MAIN_STOP, NEXT(24)]))
-# Định vị: kẹp ngắn vào -> kẹp dài vào 3s (không hết hành trình nên không chờ X14) -> nhả kẹp dài
+rung(S(23, "!X24", "X26"), ["RST Y20", "TMR T8 HD38 K100"], (["P T8"], [*MAIN_STOP, NEXT(24)]))
+# Định vị: kẹp ngắn vào -> kẹp dài vào HD42 (mặc định 5s, không hết hành trình nên không chờ X14) -> nhả kẹp dài
 rung(S(24), [*SHORT_IN, NEXT(25)])
 rung(S(25, "X12"), [*LONG_IN, NEXT(26)])
-rung(S(26), ["TMR T5 K300 K10"], (["P T5"], [*LONG_OUT, NEXT(27)]))
-# Lần 1: nhả kẹp ngắn, băng tải quay thêm 1s rồi định vị lại. Lần 2: giữ kẹp ngắn, đi chụp ảnh
+rung(S(26), ["TMR T5 HD42 K100"], (["P T5"], [*LONG_OUT, NEXT(27)]))
+# Lần 1: nhả kẹp ngắn, băng tải quay thêm HD40 rồi định vị lại. Lần 2: giữ kẹp ngắn, đi chụp ảnh
 rung(S(27, "X15"), [], (["!M7"], [*SHORT_OUT, NEXT(28)]), (["M7"], [NEXT(30)]))
 rung(S(28, "X13"), [*MAIN_FWD, NEXT(29)])
-rung(S(29), ["TMR T11 K100 K10"], (["P T11"], [*MAIN_STOP, "SET M7", NEXT(24)]))
+rung(S(29), ["TMR T11 HD40 K100"], (["P T11"], [*MAIN_STOP, "SET M7", NEXT(24)]))
 
 title("D100 = 3x: chụp ảnh 2 điểm (M10 = đang ở điểm 1)")
 rung(S(30), ["SET M10", NEXT(31)])
@@ -280,6 +281,9 @@ HD30:camera điểm 1
 HD32:camera điểm 2
 HD34:tốc độ cài đặt trục camera (Hz)
 HD36:tăng giảm tốc cài đặt trục camera (ms)
+HD38:băng quay thêm sau X26, đơn vị 0.1s (mặc định 1s)
+HD40:băng quay thêm lần 2, đơn vị 0.1s (mặc định 1s)
+HD42:thời gian kẹp dài, đơn vị 0.1s (mặc định 5s)
 HSD0:vị trí hiện tại trục transfer
 HSD4:vị trí hiện tại trục camera
 SM0:luôn ON khi PLC chạy
@@ -289,13 +293,13 @@ SM1020:trục Y1 đang phát xung
 T0:thời gian đẩy hàng cũ khi khởi tạo (5s)
 T2:trễ dừng băng tải sau khi hàng ra (2s)
 T4:giữ Reset 5s để về gốc
-T5:thời gian kẹp dài khi định vị (3s)
+T5:thời gian kẹp dài khi định vị (HD42)
 T6:trễ ổn định trục transfer
 T7:trễ ổn định trục camera
-T8:băng quay thêm sau X26 (1s)
+T8:băng quay thêm sau X26 (HD38)
 T9:thời gian chờ băng tải line 2 (30s)
 T10:giới hạn bỏ qua cảm biến an toàn (15s)
-T11:băng quay thêm trước định vị lần 2 (1s)
+T11:băng quay thêm trước định vị lần 2 (HD40)
 T12:đèn camera sáng ổn định (0.5s)
 T20:watchdog HMI (1s)"""
 

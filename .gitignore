@@ -1,5 +1,7 @@
 /labview/
 # ban goc trung voi plc/_cu/PLC1_goc.xdp
 /PLC1.xdp
+# log san xuat do HMI ghi
+/plc/logs/
 __pycache__/
 *.pyc

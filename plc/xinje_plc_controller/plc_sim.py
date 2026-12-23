@@ -145,7 +145,7 @@ class PLC:
         op, args = words[0], words[1:]
         key = ("out", row)
         if op == "TMR":
-            name, preset = args[0], int(args[1][1:]) * int(args[2][1:]) / 1000.0
+            name, preset = args[0], self.get(args[1]) * int(args[2][1:]) / 1000.0
             elapsed = self.timers.get(name, [0.0, preset])[0] + self.dt if on else 0.0
             self.timers[name] = [elapsed, preset]
             self.mem[name] = int(on and elapsed >= preset)
